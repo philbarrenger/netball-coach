@@ -153,6 +153,17 @@
   body.hc .dur-btn { border-width: 2px; }
   .dur-btn span { font-size: calc(11px * var(--fs)); opacity: 0.7; }
 
+  .age-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .age-btn {
+    background: var(--c-input-bg); border: 1px solid var(--c-input-border);
+    color: var(--c-dimmed); padding: 11px 4px; border-radius: 10px;
+    font-size: calc(14px * var(--fs)); font-weight: 500; cursor: pointer;
+    font-family: 'Inter', sans-serif; text-align: center; line-height: 1.2;
+  }
+  .age-btn .age-sub { font-size: calc(10px * var(--fs)); opacity: 0.6; margin-top: 2px; }
+  .age-btn.active { background: var(--c-accent-dim); border-color: var(--c-accent); color: var(--c-accent); font-weight: 700; }
+  body.hc .age-btn { border-width: 2px; }
+
   textarea, .api-key-input {
     background: var(--c-input-bg); border: 1px solid var(--c-input-border);
     color: var(--c-text); border-radius: 10px; padding: 13px 14px;
@@ -372,6 +383,7 @@ const PREFS_KEY    = 'netball_prefs';
 let sessions = [];
 let selectedDuration = 60;
 let selectedFocus = [];
+let selectedAgeGroup = '';
 let prefs = { fontScale: 1, highContrast: false };
 
 const focusOptions = ['Passing','Shooting','Defence','Attack','Footwork','Centre passes','Team play','Fitness','Positioning','Circle play','Intercepts','Movement'];
@@ -440,13 +452,14 @@ function renderSessions() {
   v.innerHTML = sessions.slice().reverse().map((s, ri) => {
     const i = sessions.length - 1 - ri;
     const tags = (s.focusAreas||[]).slice(0,4).map(f=>`<span class="tag">${esc(f)}</span>`).join('');
+    const agePill = s.ageGroup ? `<span class="tag" style="color:var(--c-accent);border-color:var(--c-accent)">${esc(s.ageGroup)}</span>` : '';
     return `<div class="session-card" onclick="showDetail(${i})">
       <div class="session-meta">
         <span class="session-date">${formatDate(s.created)}</span>
         <span class="session-duration">${s.duration} min</span>
       </div>
       <div class="session-title">${esc(s.title||'Training Session')}</div>
-      <div class="session-tags">${tags}</div>
+      <div class="session-tags">${agePill}${tags}</div>
     </div>`;
   }).join('');
 }
@@ -454,6 +467,19 @@ function renderSessions() {
 // ---- Generate form ----
 function renderGenerateForm() {
   const v = document.getElementById('view-generate');
+  const ageGroups = [
+    { label: '9U',   sub: 'Under 9'   },
+    { label: '11U',  sub: 'Under 11'  },
+    { label: '13U',  sub: 'Under 13'  },
+    { label: '15U',  sub: 'Under 15'  },
+    { label: '17U',  sub: 'Under 17'  },
+    { label: 'Open', sub: 'All ages'  },
+  ];
+  const ageBtns = ageGroups.map(a =>
+    `<button class="age-btn ${selectedAgeGroup===a.label?'active':''}" onclick="setAgeGroup('${a.label}')">
+      ${a.label}<div class="age-sub">${a.sub}</div>
+    </button>`
+  ).join('');
   const chips = focusOptions.map(f =>
     `<span class="chip ${selectedFocus.includes(f)?'active':''}" onclick="toggleFocus('${f}')">${f}</span>`
   ).join('');
@@ -463,6 +489,10 @@ function renderGenerateForm() {
   const hasKey = !!getApiKey();
   v.innerHTML = `
     ${!hasKey ? `<div class="install-banner"><span>🔑</span><div>Add your Anthropic API key in <strong>Settings</strong> before generating sessions.</div></div>` : ''}
+    <div class="form-group">
+      <label class="form-label">Age group</label>
+      <div class="age-grid">${ageBtns}</div>
+    </div>
     <div class="form-group">
       <label class="form-label">Session duration</label>
       <div class="duration-row">${durs}</div>
@@ -575,6 +605,7 @@ function clearAllSessions() {
 }
 
 function setDuration(d) { selectedDuration = d; renderGenerateForm(); }
+function setAgeGroup(a) { selectedAgeGroup = a; renderGenerateForm(); }
 function toggleFocus(f) {
   selectedFocus = selectedFocus.includes(f) ? selectedFocus.filter(x=>x!==f) : [...selectedFocus, f];
   renderGenerateForm();
@@ -597,6 +628,7 @@ async function generateSession() {
 
 Session details:
 - Duration: ${selectedDuration} minutes
+- Age group: ${selectedAgeGroup || 'Open / not specified'}
 - Focus areas: ${selectedFocus.length ? selectedFocus.join(', ') : 'general netball skills'}
 - Additional notes: ${notes || 'none'}
 
@@ -662,10 +694,12 @@ Requirements:
     const session = JSON.parse(clean);
     session.created = Date.now();
     session.duration = selectedDuration;
+    session.ageGroup = selectedAgeGroup;
     if (!session.focusAreas?.length) session.focusAreas = selectedFocus;
     sessions.push(session);
     saveSessions();
     selectedFocus = [];
+    selectedAgeGroup = '';
     showDetail(sessions.length - 1);
   } catch (err) {
     clearInterval(interval);
@@ -795,6 +829,7 @@ function showDetail(idx) {
   }).join('');
 
   const focusTags = (s.focusAreas||[]).map(f=>`<span class="meta-pill">${esc(f)}</span>`).join('');
+  const ageGroupPill = s.ageGroup ? `<span class="meta-pill green">${esc(s.ageGroup)}</span>` : '';
   const v = document.getElementById('view-detail');
   v.style.display = 'block';
   v.innerHTML = `
@@ -803,6 +838,7 @@ function showDetail(idx) {
       <div class="detail-title">${esc(s.title||'Training Session')}</div>
       <div class="detail-meta">
         <span class="meta-pill green">${s.duration} min</span>
+        ${ageGroupPill}
         <span class="meta-pill">${formatDate(s.created)}</span>
         ${focusTags}
       </div>
