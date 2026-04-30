@@ -348,6 +348,31 @@
     display: flex; align-items: flex-start; gap: 10px;
   }
   .install-banner strong { color: var(--c-accent); }
+
+  /* FAVOURITES */
+  .fav-btn {
+    background: none; border: none; cursor: pointer;
+    font-size: calc(20px * var(--fs)); color: var(--c-muted);
+    min-width: 44px; min-height: 44px;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; padding: 0; transition: color 0.15s, transform 0.15s;
+  }
+  .fav-btn.active { color: #f43f5e; }
+  .fav-btn:active { transform: scale(1.25); }
+  body.hc .fav-btn.active { color: #ff6b6b; }
+  .fav-count-bar {
+    background: rgba(244,63,94,0.08); border: 1px solid rgba(244,63,94,0.2);
+    border-radius: 10px; padding: 10px 13px; margin-bottom: 14px;
+    font-size: calc(13px * var(--fs)); color: var(--c-summary); line-height: 1.5;
+  }
+  body.hc .fav-count-bar { border-width: 2px; border-color: rgba(255,107,107,0.5); }
+  .fav-count-bar strong { color: #f43f5e; }
+  body.hc .fav-count-bar strong { color: #ff6b6b; }
+  .fav-pct-preview {
+    margin-top: 10px; padding: 9px 12px;
+    background: var(--c-input-bg); border-radius: 8px;
+    font-size: calc(13px * var(--fs)); color: var(--c-accent); font-weight: 600; line-height: 1.5;
+  }
 </style>
 </head>
 <body>
@@ -363,12 +388,14 @@
 <div class="tabs">
   <div class="tab active" id="tab-sessions" onclick="showView('sessions')">Sessions</div>
   <div class="tab" id="tab-generate" onclick="showView('generate')">Generate</div>
+  <div class="tab" id="tab-favourites" onclick="showView('favourites')">Favourites</div>
   <div class="tab" id="tab-settings" onclick="showView('settings')">Settings</div>
 </div>
 
 <div id="view-sessions" class="view"></div>
 <div id="view-generate" class="view" style="display:none"></div>
 <div id="view-settings" class="view" style="display:none"></div>
+<div id="view-favourites" class="view" style="display:none"></div>
 <div id="view-loading" style="display:none" class="loading">
   <div class="loading-ring"></div>
   <p id="loading-msg">Generating your session...</p>
@@ -379,12 +406,14 @@
 const SESSIONS_KEY = 'netball_sessions_v1';
 const APIKEY_KEY   = 'netball_apikey';
 const PREFS_KEY    = 'netball_prefs';
+const FAVS_KEY     = 'netball_favourites_v1';
 
 let sessions = [];
+let favourites = [];
 let selectedDuration = 60;
 let selectedFocus = [];
 let selectedAgeGroup = '';
-let prefs = { fontScale: 1, highContrast: false };
+let prefs = { fontScale: 1, highContrast: false, favPct: 0 };
 
 const focusOptions = ['Passing','Shooting','Defence','Attack','Footwork','Centre passes','Team play','Fitness','Positioning','Circle play','Intercepts','Movement'];
 
@@ -402,8 +431,32 @@ function applyPrefs() {
 // ---- Storage ----
 function loadSessions() {
   try { sessions = JSON.parse(localStorage.getItem(SESSIONS_KEY) || '[]'); } catch { sessions = []; }
+  let dirty = false;
+  sessions.forEach(s => {
+    (s.activities||[]).forEach(a => {
+      if (!a.id) { a.id = Math.random().toString(36).slice(2, 10); dirty = true; }
+    });
+  });
+  if (dirty) saveSessions();
 }
 function saveSessions() { localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions)); }
+function loadFavourites() {
+  try { favourites = JSON.parse(localStorage.getItem(FAVS_KEY) || '[]'); } catch { favourites = []; }
+}
+function saveFavourites() { localStorage.setItem(FAVS_KEY, JSON.stringify(favourites)); }
+function isFavourited(id) { return !!id && favourites.some(f => f.id === id); }
+function toggleFavourite(activity) {
+  if (isFavourited(activity.id)) {
+    favourites = favourites.filter(f => f.id !== activity.id);
+  } else {
+    favourites.push(Object.assign({}, activity));
+  }
+  saveFavourites();
+}
+function removeFavourite(id) {
+  favourites = favourites.filter(f => f.id !== id);
+  saveFavourites();
+}
 function getApiKey() { return localStorage.getItem(APIKEY_KEY) || ''; }
 function saveApiKey(k) { localStorage.setItem(APIKEY_KEY, k.trim()); }
 
@@ -425,7 +478,7 @@ function getTypeClass(type) {
 
 // ---- Views ----
 function showView(v) {
-  ['sessions','generate','loading','detail','settings'].forEach(x => {
+  ['sessions','generate','loading','detail','settings','favourites'].forEach(x => {
     const el = document.getElementById('view-'+x);
     if (el) el.style.display = 'none';
   });
@@ -437,6 +490,7 @@ function showView(v) {
   if (v === 'sessions') renderSessions();
   if (v === 'generate') renderGenerateForm();
   if (v === 'settings') renderSettings();
+  if (v === 'favourites') renderFavourites();
 }
 
 // ---- Sessions list ----
@@ -505,6 +559,18 @@ function renderGenerateForm() {
       <label class="form-label">Extra notes (optional)</label>
       <textarea id="extra-notes" rows="3" placeholder="e.g. U12 girls, squad of 8, working on circle edge play, mix of abilities..."></textarea>
     </div>
+    ${favourites.length > 0 ? `<div class="form-group">
+      <label class="form-label">Use favourites</label>
+      <div class="setting-row">
+        <div style="font-size:calc(13px * var(--fs));color:var(--c-summary);line-height:1.5;margin-bottom:12px">${favourites.length} saved ${favourites.length === 1 ? 'activity' : 'activities'} · ${favourites.reduce((s, a) => s + (a.duration || 0), 0)} min available</div>
+        <div class="slider-wrap">
+          <span style="font-size:calc(11px * var(--fs));color:var(--c-muted);white-space:nowrap">0%</span>
+          <input type="range" min="0" max="100" step="10" value="${prefs.favPct || 0}" oninput="setFavPct(this.value)">
+          <span style="font-size:calc(11px * var(--fs));color:var(--c-muted);white-space:nowrap">100%</span>
+        </div>
+        <div class="fav-pct-preview" id="fav-pct-preview">${favPctLabel(prefs.favPct || 0)}</div>
+      </div>
+    </div>` : ''}
     <button class="gen-btn" onclick="generateSession()" ${!hasKey?'disabled':''}>Generate training session →</button>
   `;
 }
@@ -611,12 +677,45 @@ function toggleFocus(f) {
   renderGenerateForm();
 }
 
+function favPctLabel(pct) {
+  pct = parseInt(pct);
+  if (pct === 0) return '0% — all activities will be AI generated';
+  if (pct === 100) return '100% — fill session with favourites where possible';
+  return pct + '% of session time will draw from your favourites';
+}
+function setFavPct(val) {
+  prefs.favPct = parseInt(val);
+  savePrefs();
+  const preview = document.getElementById('fav-pct-preview');
+  if (preview) preview.textContent = favPctLabel(val);
+}
+
 // ---- Generate ----
 async function generateSession() {
   const apiKey = getApiKey();
   if (!apiKey) { alert('Please add your Anthropic API key in Settings first.'); return; }
   const notes = document.getElementById('extra-notes')?.value || '';
   if (!selectedFocus.length && !notes) { alert('Please select at least one focus area.'); return; }
+
+  // Pick favourites based on slider
+  const favPct = prefs.favPct || 0;
+  let pickedFavs = [];
+  if (favPct > 0 && favourites.length > 0) {
+    const targetMins = Math.round((favPct / 100) * selectedDuration);
+    const pool = favourites.slice();
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    let acc = 0;
+    for (const act of pool) {
+      if (acc >= targetMins) break;
+      if ((act.duration || 0) > selectedDuration - 5) continue;
+      pickedFavs.push(act);
+      acc += act.duration || 0;
+    }
+  }
+  const remainingMins = selectedDuration - pickedFavs.reduce((s, a) => s + (a.duration || 0), 0);
 
   showView('loading');
   const msgs = ['Warming up the squad...','Drawing up the drills...','Timing each activity...','Almost ready!'];
@@ -631,7 +730,12 @@ Session details:
 - Age group: ${selectedAgeGroup || 'Open / not specified'}
 - Focus areas: ${selectedFocus.length ? selectedFocus.join(', ') : 'general netball skills'}
 - Additional notes: ${notes || 'none'}
+${pickedFavs.length > 0 ? `
+IMPORTANT — The following activities have been pre-selected from the coach's favourites and MUST be included verbatim in the final JSON. Do not alter their name, type, duration, description, coachNotes, or diagram:
+${JSON.stringify(pickedFavs, null, 2)}
 
+Generate ONLY the additional activities needed to fill the remaining ${remainingMins} minutes. Return the COMPLETE activities array (pre-selected + new activities), ordered correctly with a warm-up first and a cool-down last. The total duration of ALL activities must sum to exactly ${selectedDuration} minutes.
+` : ''}
 Return ONLY valid JSON (no markdown, no explanation, no backticks) with this exact structure:
 {
   "title": "creative short session name",
@@ -692,6 +796,7 @@ Requirements:
     const raw = data.content?.find(b => b.type === 'text')?.text || '';
     const clean = raw.replace(/```json|```/g,'').trim();
     const session = JSON.parse(clean);
+    (session.activities || []).forEach(a => { if (!a.id) a.id = Math.random().toString(36).slice(2, 10); });
     session.created = Date.now();
     session.duration = selectedDuration;
     session.ageGroup = selectedAgeGroup;
@@ -798,7 +903,7 @@ function drawDiagram(diagram) {
 function showDetail(idx) {
   const s = sessions[idx];
   if (!s) return;
-  ['sessions','generate','loading','settings'].forEach(x => {
+  ['sessions','generate','loading','settings','favourites'].forEach(x => {
     const el = document.getElementById('view-'+x);
     if (el) el.style.display = 'none';
   });
@@ -807,6 +912,7 @@ function showDetail(idx) {
   const activitiesHtml = (s.activities||[]).map((a, i) => {
     const tc = getTypeClass(a.type);
     const svg = drawDiagram(a.diagram);
+    const favd = isFavourited(a.id);
     return `<div class="activity-card">
       <div class="activity-header" onclick="toggleActivity(this)">
         <div class="activity-num">${i+1}</div>
@@ -815,6 +921,7 @@ function showDetail(idx) {
           <div class="activity-time">${a.duration} min</div>
         </div>
         <span class="activity-type ${tc}">${esc(a.type||'Drill')}</span>
+        <button class="fav-btn${favd?' active':''}" onclick="handleFavBtn(event,'${esc(a.id||'')}',${idx},${i})" aria-label="${favd?'Remove from favourites':'Add to favourites'}">${favd?'♥':'♡'}</button>
         <span class="chevron">▼</span>
       </div>
       <div class="activity-detail">
@@ -866,9 +973,62 @@ function toggleActivity(header) {
   chev.classList.toggle('open', open);
 }
 
+function handleFavBtn(event, actId, sessionIdx, actIdx) {
+  event.stopPropagation();
+  const activity = sessions[sessionIdx]?.activities?.[actIdx];
+  if (!activity) return;
+  toggleFavourite(activity);
+  const btn = event.currentTarget;
+  const favd = isFavourited(actId);
+  btn.textContent = favd ? '\u2665' : '\u2661';
+  btn.classList.toggle('active', favd);
+  btn.setAttribute('aria-label', favd ? 'Remove from favourites' : 'Add to favourites');
+}
+
+function renderFavourites() {
+  const v = document.getElementById('view-favourites');
+  if (!favourites.length) {
+    v.innerHTML = `<div class="empty-state">
+      <div class="empty-icon">\u2661</div>
+      <p>No favourites yet.<br>Open a session and tap <strong style="color:#f43f5e">\u2661</strong> on any activity to save it here.</p>
+    </div>`;
+    return;
+  }
+  const totalMins = favourites.reduce((s, a) => s + (a.duration || 0), 0);
+  const cards = favourites.map((a, i) => {
+    const tc = getTypeClass(a.type);
+    const svg = drawDiagram(a.diagram);
+    return `<div class="activity-card">
+      <div class="activity-header" onclick="toggleActivity(this)">
+        <div class="activity-num">${i + 1}</div>
+        <div class="activity-info">
+          <div class="activity-name">${esc(a.name)}</div>
+          <div class="activity-time">${a.duration} min</div>
+        </div>
+        <span class="activity-type ${tc}">${esc(a.type || 'Drill')}</span>
+        <span class="chevron">\u25bc</span>
+      </div>
+      <div class="activity-detail">
+        <div class="activity-desc">${esc(a.description || '')}</div>
+        ${a.coachNotes ? `<div class="coach-notes">
+          <div class="coach-notes-label">Coach notes</div>
+          <div class="coach-notes-text">${esc(a.coachNotes)}</div>
+        </div>` : ''}
+        ${svg ? `<div class="diagram-label">Court diagram</div><div class="diagram-wrap">${svg}</div>` : ''}
+        <button class="delete-btn" style="margin-top:12px" onclick="removeFavourite('${esc(a.id||'')}');renderFavourites()">Remove from favourites</button>
+      </div>
+    </div>`;
+  }).join('');
+  v.innerHTML = `<div class="fav-count-bar">
+    <strong>${favourites.length}</strong> favourite ${favourites.length === 1 ? 'activity' : 'activities'} &middot; <strong>${totalMins}</strong> min total
+  </div>
+  ${cards}`;
+}
+
 // ---- Boot ----
 loadPrefs();
 loadSessions();
+loadFavourites();
 showView('sessions');
 </script>
 </body>
